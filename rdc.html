@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"/>
+    <link rel="stylesheet" href="https://code.jquery.com/ui/1.13.2/themes/base/jquery-ui.css" integrity="sha384-vIQIPaHJRqkO8xhnLxSZ0rHF6LyiWXbLF3grsa9pv9yDFyOPGrE1teHOuRNMJoZs" crossorigin="anonymous">
+    <link href="./vendors/css/jstree/style.min.css?v=20260911" rel="stylesheet" />
+    <link href="./rdc/css/rdc.css?v=20261209" rel="stylesheet" />
+  <script>
+    // Set the theme before first paint so dark-mode visitors get no white flash.
+    (function () {
+      try {
+        var t = localStorage.getItem('kvot-theme');
+        if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', t);
+        // the full window (the button at the bar's right end): no site header or footer, from the first paint
+        if (localStorage.getItem('kvot.rdc.full') === '1') document.documentElement.classList.add('rdc-full');
+      } catch (e) { /* storage unavailable — site.js will apply the default */ }
+    })();
+  </script>
+    <link href="./resources/css/kvot.css?v=20261209" rel="stylesheet" />  
+    <!--
+      jQuery 1.8.3 (2012) and jQuery UI 1.9.2 (2013) were vendored here. Both
+      carry published XSS advisories — jQuery below 3.5.0 in the DOM
+      manipulation methods, jQuery UI below 1.13.0 in the dialog widget this
+      page uses — and jstree 3.3.16 below requires jQuery 1.9.1 or newer, so
+      the pairing was unsupported as well as unpatched. These are the versions
+      proj.html already loads, pinned and integrity-checked, so the site now
+      runs one jQuery.
+    -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js" integrity="sha384-vtXRMe3mGCbOeY7l30aIg8H9p3GdeSe4IFlP6G8JMa7o7lXvnz3GFKzPxzJdPfGK" crossorigin="anonymous"></script>
+    <script src="https://code.jquery.com/ui/1.13.2/jquery-ui.min.js" integrity="sha384-4D3G3GikQs6hLlLZGdz5wLFzuqE9v4yVGAcOH86y23JqBDPzj9viv0EqyfIa6YUL" crossorigin="anonymous"></script>
+    <script src="./vendors/js/jstree.min.js?v=20260911"></script>
+    <script src="./resources/js/rndecaydata.js?v=20260911"></script>
+    <script src="./resources/js/rndatatree.js?v=20260911"></script>
+    <!-- ENSDF, the other database: the reader and the chains of the Chart of
+         Nuclides (ensdf.html), where its releases come from, and the records
+         this page draws made from them. -->
+    <script src="./ensdf/js/ensdf-parse.js?v=20260923"></script>
+    <script src="./ensdf/js/ensdf-core.js?v=20261124"></script>
+    <script src="./ensdf/js/ensdf-sources.js?v=20261006"></script>
+    <script src="./ensdf/js/ensdf-menu.js?v=20261209c"></script>
+    <script src="./rdc/js/rdc-ensdf.js?v=20261006"></script>
+    <script src="./vendors/js/cytoscape.umd.js?v=20260911"></script>
+    <script src="./resources/js/ode-core.js?v=20261216"></script>
+    <script src="./resources/js/facsimile-solver.js?v=20261117l"></script>
+    <script src="./vendors/js/plotly-2.27.0.min.js?v=20260911"></script>
+    <script src="./vendors/js/FileSaver.min.js?v=20260911"></script>
+    <title>Radionuclide Decay Chains (ICRP Publication 107) — kvot ab</title>
+    <meta name="description" content="Interactive radionuclide decay chains from ICRP Publication 107 or any release of ENSDF, with nuclide data and activity-over-time plots.">
+    <link rel="canonical" href="https://kvotab.se/rdc.html">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="kvot ab">
+    <meta property="og:title" content="Radionuclide Decay Chains (ICRP Publication 107) — kvot ab">
+    <meta property="og:description" content="Interactive radionuclide decay chains from ICRP Publication 107 or any release of ENSDF, with nuclide data and activity-over-time plots.">
+    <meta property="og:url" content="https://kvotab.se/rdc.html">
+    <meta property="og:image" content="https://kvotab.se/resources/images/kvot-logotype.png">
+    <meta name="twitter:card" content="summary">
+    <link rel="icon" type="image/x-icon" href="./resources/images/favicon.ico">
+    <link rel="apple-touch-icon" href="./resources/images/kvot-icon-180.png">
+</head>
+<body>
+
+<header></header>
+<div id="rdc-status" class="rdc-status" role="alert" aria-live="assertive" hidden></div>
+
+<div class="content">
+
+    <!-- Under the header, across the page: the search for a radionuclide;
+         the data the chains are drawn from, ICRP 107, built in, or a release
+         of ENSDF (ensdf-sources.js), with the chain settings only ENSDF
+         needs; and at the right end the page's buttons: the chain as a PNG,
+         the help, and the full window, the page without the site's header
+         and footer, where the kvot mark goes to the home page and the site's
+         light/dark switch stands beside the button. -->
+    <div class="rdc-databar" id="databar" role="group" aria-label="Search and decay data">
+      <a class="rdc-homelink rdc-fullonly" href="./index.html" title="kvot ab: the home page"><img src="./resources/images/kvot-logotype.svg" alt="kvot ab: the home page" width="20" height="20"></a>
+      <input id="search-input" class="search-input databar-control" type="text" placeholder="Search radionuclide..." autocomplete="off" aria-label="Search for a radionuclide"/>
+      <label class="databar-label" for="dbSelect">Database</label>
+      <select id="dbSelect" class="databar-control databar-db" aria-label="Database" title="Where the decay chains come from"></select>
+      <button type="button" id="dbOpen" class="tree-tool databar-btn" title="Open an ENSDF release zip, or ENSDF text files, from your computer. Nothing is uploaded.">Open ENSDF&#8230;</button>
+      <button type="button" id="dbForget" class="tree-tool databar-btn" title="Stop keeping this opened database in the browser" hidden>Forget</button>
+      <span class="databar-chain" id="chainSettings" role="group" aria-label="Decay-chain settings" hidden>
+        <span class="databar-label" aria-hidden="true">Chain</span>
+        <select id="chainBranch" class="databar-control" aria-label="Smallest branch to show" title="Leave out branches smaller than this share of a nuclide's decays"></select>
+        <select id="chainLife" class="databar-control" aria-label="Shortest half-life to draw in the chain" title="A member of the chain, nuclide or isomer, that lives less than this is left out, and the arrows go straight on to where it decays. The nuclide the chain starts from stays, and so do stable ones"></select>
+      </span>
+      <span class="databar-status" id="dbStatus" role="status" aria-live="polite"></span>
+      <span class="databar-end">
+        <button type="button" id="print-decay-chain" class="databar-icon" title="Download the decay chain as a PNG picture" aria-label="Download decay chain as PNG"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M2.5 8a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1z"/><path d="M5 1a2 2 0 0 0-2 2v2H2a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h1v1a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-1h1a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1V3a2 2 0 0 0-2-2H5zM4 3a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2H4V3zm1 5a2 2 0 0 0-2 2v1H2a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v-1a2 2 0 0 0-2-2H5zm7 2v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1z"/></svg></button>
+        <button type="button" id="myBtn" class="databar-icon" title="Help" aria-label="Open help"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="17" height="17" fill="currentColor" viewBox="0 0 512 512"><path d="M464 256A208 208 0 1 0 48 256a208 208 0 1 0 416 0zM0 256a256 256 0 1 1 512 0A256 256 0 1 1 0 256zm169.8-90.7c7.9-22.3 29.1-37.3 52.8-37.3h58.3c34.9 0 63.1 28.3 63.1 63.1c0 22.6-12.1 43.5-31.7 54.8L280 264.4c-.2 13-10.9 23.6-24 23.6c-13.3 0-24-10.7-24-24V250.5c0-8.6 4.6-16.5 12.1-20.8l44.3-25.4c4.7-2.7 7.6-7.7 7.6-13.1c0-8.4-6.8-15.1-15.1-15.1H222.6c-3.4 0-6.4 2.1-7.5 5.3l-.4 1.2c-4.4 12.5-18.2 19-30.6 14.6s-19-18.2-14.6-30.6l.4-1.2zM224 352a32 32 0 1 1 64 0 32 32 0 1 1 -64 0z"/></svg></button>
+        <button type="button" class="theme-toggle rdc-fullonly" data-on-click="kvot:toggleTheme" title="Switch to dark mode" aria-label="Switch to dark mode">🌙</button>
+        <button type="button" class="rdc-fullbtn" id="rdcFull" aria-pressed="false" aria-label="Full window" title="Full window: the page without the site's header and footer">
+          <!-- four corners: out to the full window, or in again (the stylesheet shows the one that fits) -->
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path class="rdc-full-out" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/><path class="rdc-full-in" d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4"/></svg>
+        </button>
+      </span>
+      <!-- on a phone, the end of the bar's first line: the search and the buttons on it, the database under them -->
+      <span class="databar-break" aria-hidden="true"></span>
+      <input type="file" id="dbFile" multiple hidden>
+    </div>
+    <div class="rdc-drop" aria-hidden="true">Drop ENSDF files to open them</div>
+
+    <!-- A release that is at NNDC but not here: where to download it, and
+         how to open it. -->
+    <dialog id="dbGet" class="ic-dialog db-get" aria-labelledby="dbGetTitle">
+      <h3 id="dbGetTitle" class="ic-dialog-title">A release from NNDC</h3>
+      <div class="db-get-body" id="dbGetBody"></div>
+      <div class="ic-dialog-footer">
+        <a class="db-get-all" href="https://www.nndc.bnl.gov/ensdfarchivals/" target="_blank" rel="noopener noreferrer">Every release at NNDC</a>
+        <button type="button" id="dbGetClose" class="ic-btn ic-btn-cancel">Close</button>
+        <button type="button" id="dbGetOpen" class="ic-btn ic-btn-ok">Open the downloaded file&#8230;</button>
+      </div>
+    </dialog>
+
+    <!-- The help -->
+    <dialog id="myModal" class="help-dialog" aria-labelledby="help-dialog-title">
+        <div class="modal-content">
+            <div class="modal-top">
+                <button type="button" class="close help-close-button" aria-label="Close help">&times;</button>
+            </div>
+            <br>
+            <h3 id="help-dialog-title">Radionuclide Decay Chains</h3>
+            <p>
+                This webpage serves as a comprehensive tool for generating illustrations depicting radionuclide decay chains as defined in the <a href="https://www.icrp.org/publication.asp?id=ICRP%20Publication%20107" target="_blank" rel="noopener noreferrer" title="ICRP, 2008.">ICRP 2008</a>-database, or in a release of the Evaluated Nuclear Structure Data File (ENSDF) chosen under <b>Database</b> above the chain. Additionally, it offers the functionality to compute and visualize the temporal progression of radionuclide decay and ingrowth based on user-defined initial conditions. Users can access radionuclide-specific settings by right-clicking a radionuclide in the chart, or by tapping one on a touch screen.
+            </p><p>
+                The bar under the header holds the search, which finds a radionuclide by its name, and the database the chains come from. At its right end, the picture saves the chain drawn as a PNG file, the question mark opens this help, and the four corners give the page the full window, without the site's header and footer: the kvot mark at the left of the bar then goes to the home page, and the light/dark switch stands beside the corners.
+            </p><p>
+                The time evolution of radionuclide-specific characteristics can be displayed in a range of units including activity (measured in Becquerels, Bq), quantity (measured in moles), radiotoxicity upon ingestion (measured in Sieverts, Sv), external radiotoxicity (measured in Sv/(s m3)), and energy emission rate (measured in megaelectronvolts per second, MeV/s). Furthermore, users can view the total energy emission rate or analyze it separately according to alpha emissions, electron emissions (including beta emissions), or photon emissions.
+            </p><p>
+                Conversion coefficients utilized to convert radionuclide activity (measured in Bq) to radiotoxicity upon ingestion (measured in Sv) for adults are sourced from the <a href="https://www.icrp.org/publication.asp?id=icrp%20publication%2072" target="_blank" rel="noopener noreferrer" title="ICRP, 1995.">ICRP 1995</a> guidelines. Similarly, conversion coefficients employed to convert radionuclide activity (measured in Bq) to external radiotoxicity (measured in Sv/(s m3)) in an infinite soil environment are drawn from the <a href="https://www.epa.gov/radiation/federal-guidance-report-no-15-external-exposure-radionuclides-air-water-and-soil" target="_blank" rel="noopener noreferrer" title="EPA, 2019.">EPA 2019</a> recommendations.
+            </p><p>
+                The <a href="https://www.icrp.org/publication.asp?id=ICRP%20Publication%20107" target="_blank" rel="noopener noreferrer" title="ICRP, 2008.">ICRP 2008</a>-database comprises comprehensive data on 1252 radionuclides across 97 elements, encompassing details such as half-lives, decay chains, and the yields and energies of emitted radiations resulting from nuclear transformations. The selection of nuclides for inclusion in the database was contingent on their half-life exceeding 1 minute or if they were formed as a byproduct in the nuclear transformation of a designated radionuclide. Notably, N-16, with a half-life of 7.13 seconds, was included primarily for historical significance. It is imperative that the underlying nuclear physics data be sufficiently robust to enable meaningful computations of radiation yields and energies.
+            </p><p>
+                The database contains compiled information for 922 radionuclides with half-lives surpassing 10 minutes, as well as 330 radionuclides with half-lives less than 10 minutes. Data pertaining to the 118 chemical elements within the periodic table are predominantly sourced from the <a href="https://pubchem.ncbi.nlm.nih.gov/periodic-table/" target="_blank" rel="noopener noreferrer" title="PubChem, 2023.">National Center for Biotechnology Information</a> as of 2023.</p>
+            <p>The descriptive data on the chemical elements (origin of the name, atomic weight, density, melting and boiling points) are adapted from Wikipedia’s <em>List of chemical elements</em> and the element articles, available under the <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> licence.</p>
+            <h3>Another database: ENSDF</h3>
+            <p>The <b>Database</b> menu above the chain chooses the data the chains are drawn from. ICRP Publication 107 is built into the page. The other choices are releases of the <a href="https://www.nndc.bnl.gov/ensdf/" target="_blank" rel="noopener noreferrer">Evaluated Nuclear Structure Data File</a> (ENSDF), the evaluated nuclear structure and decay data for every known nuclide, kept by the National Nuclear Data Center (NNDC) at Brookhaven: the releases installed on this site, those opened in this browser, and every release in the NNDC archive back to 2004. They are the releases the <a href="https://kvotab.se/ensdf.html">Chart of Nuclides</a> offers, and a release opened on either page is offered on both. NNDC’s server does not let other sites read its files, so a release from the archive is downloaded first and then opened with <b>Open ENSDF…</b>, or dropped on the page; it is read in your browser in a few seconds, and nothing is uploaded. <b>Forget</b> stops keeping an opened release in this browser.</p>
+            <p>With ENSDF, the element list holds every radioactive state the database gives a half-life for: the ground states and the isomers, named m, or m1, m2 … where a nuclide has several, as on the Chart of Nuclides. The decay modes and branching fractions are those of the adopted data sets, and which isomer of a daughter a branch feeds is worked out from the decay data sets. Two settings beside the menu choose what a chain holds: the smallest branch, and the shortest half-life. By default every branch is drawn, and the isomers that live less than a second are left out. A member that is left out decays as fast as it is made: the arrows go straight on to where it decays, an arrow that jumps over one says <i>via</i> it, and what it gives off is counted with the member that feeds it. On an arrow, ≤ marks a share the evaluators give only as a limit, ≥ one that may be more because part of the way has no percentage, ? a branch with no percentage at all, which carries nothing, and * a branch ENSDF does not give but the Q-values leave open. A member whose half-life the database does not give is shown with a ? and is held, not decayed.</p>
+            <p>The energies given off per decay come from the ENSDF decay data sets, as the Chart of Nuclides works them out; the X-rays and Auger electrons after electron capture, which ENSDF does not list, are estimated from the K-shell binding energy. The radiotoxicities use the ICRP 1995 and EPA 2019 coefficients whatever the database. A state takes those of the same nuclide in ICRP Publication 107, an isomer those of the ICRP 107 isomer with its half-life; a member with none counts as zero, as it does with ICRP 107.</p>
+            <h3>Glossary</h3>
+            <p><b>Activity</b><br>
+            The activity of a radionuclide expresses the number of transformations over a certain time interval. Its unit is 1 Becquerel (Bq), which represents an activity equal to one conversion per second.</p>
+            <p><b>Alpha decay</b><br>
+            In alpha decay, the nucleus of an atom of atomic number Z and mass number A emits an alpha particle (<sup>4</sup>He nucleus) to form an atom of atomic number Z - 2 and mass number A - 4.</p>
+            <p><b>Auger transition</b><br>
+            The filling of a vacancy in an inner electron shell of an atom, e.g. as created in electron capture, is accompanied by the emission of an electron from the outer shell, an Auger electron.</p>
+            <p><b>Beta-minus decay</b><br>
+            In beta-minus decay, the nucleus of an atom of atomic number Z and mass number A emits a negative electron (&beta;<sup>-</sup>) and an antineutrino (<span style="font-style: italic;text-decoration: overline;">v</span>) to form an atom of atomic number Z + 1 and mass number A.</p>
+            <p><b>Beta-plus decay</b><br>
+            In beta-plus decay, the nucleus of an atom of atomic number Z and mass number A emits a positive electron (&beta;<sup>+</sup>, positron) and a neutrino (<i>v</i>) to form an atom of atomic number Z - 1 and mass number A.</p>
+            <p><b>Branching fraction</b><br>
+            Branching fraction is the fraction of the nuclear transformations of the radionuclide that forms a particular daughter nucleus.</p>
+            <p><b>Coster-Kronig (CK) transition</b><br>
+            CK transition is an Auger transition in which the atomic shell vacancy is filled by an electron from a higher subshell of the same shell.</p>
+            <p><b>Inner bremsstrahlung</b><br>
+            Inner bremsstrahlung is a continuous electromagnetic radiation produced by the sudden change of nuclear charge which occurs in beta-plus, beta-minus, or electron-capture decay. This radiation is not included here because of its low energy and low yield.</p>
+            <p><b>Electron-capture decay</b><br>
+            In electron-capture decay, the nucleus of an atom of atomic number Z and mass number A captures an atomic electron and emits a neutrino (<i>v</i>) to form an atom of atomic number Z - 1 and mass number A.</p>
+            <p><b>Half-life (T<sub>1/2</sub>)</b><br>
+            The half-life of a radionuclide is the interval required for its activity to decay to half of its initial value. The half-life is related to the decay constant &lambda; as T<sub>1/2</sub> = ln(2)/&lambda; and to the mean life &tau; as &tau; = T<sub>1/2</sub>/ln(2).</p>
+            <p><b>Gamma ray</b><br>
+            Gamma-rays are electromagnetic radiations (photons) emitted by the nucleus in transition from a high energy state to a lower energy state.</p>
+            <p><b>Isomeric transition decay</b><br>
+            A nucleus in an excited energy state of an atom of atomic number Z and mass number A can transition to a lower energy state by emission of a gamma ray, or eject an orbital electron with the excess energy. No change in atomic and mass numbers occurs; the parent and daughter nuclei are isomers. Isomers of energy above the ground state are identified by appending 'm', 'n', 'p', or 'q' to the mass number.</p>
+            <p><b>Isomers</b><br>
+            Nuclei of the same atomic number Z and mass number A but with a different energy state and different physical half-life. Isomers of energy above the ground state are identified by appending 'm', 'n', 'p', or 'q' to the mass number.</p>
+            <p><b>Internal conversion electron</b><br>
+            An internal conversion electron is an orbital electron ejected from the atom as a result of the energy difference between states of the nucleus being transferred directly to a bound atomic electron. This process is a form of isomeric decay.</p>
+            <p><b>Mole</b><br>
+            The mole (symbol mol) is the unit of measurement for amount of substance, a quantity proportional to the number of elementary entities of a substance. One mole contains exactly 6.02214076&#215;10<sup>23</sup> elementary entities.</p>
+            <p><b>Nuclear transformation</b><br>
+            Nuclear transformation is the occurrence of the decay process(es) that spontaneously transform(s) an atom from one state to another. It is often referred to as 'decay' and its SI unit is the becquerel.</p>
+            <p><b>Spontaneous fission</b><br>
+            Spontaneous fission is a decay mechanism resulting in splitting of the nucleus into lighter nuclei, referred to as 'fission fragments', with the emission of neutrons.</p>
+            <p><b>Transition</b><br>
+            The individual process by which a nucleus is spontaneously transformed to another energy state.</p>
+            <p><b>X ray</b><br>
+            The filling of a vacancy in an inner electron shell of an atom, e.g. created in electron capture, may be accompanied by the emission of an x-ray photon.</p>
+        
+            <h3>References</h3>
+            <a href="https://www.icrp.org/publication.asp?id=ICRP%20Publication%20107" target="_blank" rel="noopener noreferrer" title="ICRP, 2008.">ICRP, 2008</a>. <i>Nuclear Decay Data for Dosimetric Calculations</i>. ICRP Publication 107. Ann. ICRP 38 (3). <a href="https://journals.sagepub.com/doi/pdf/10.1177/ANIB_38_3" target="_blank" rel="noopener noreferrer" title="ICRP, 2008.">PDF</a><br>
+            <a href="https://www.icrp.org/publication.asp?id=ICRP%20Publication%2072" target="_blank" rel="noopener noreferrer" title="ICRP, 1995.">ICRP, 1995</a>. <i>Age-dependent Doses to the Members of the Public from Intake of Radionuclides - Part 5 Compilation of Ingestion and Inhalation Coefficients</i>. ICRP Publication 72. Ann. ICRP 26 (1). <a href="https://journals.sagepub.com/doi/pdf/10.1177/ANIB_26_1" target="_blank" rel="noopener noreferrer" title="ICRP, 1995.">PDF</a><br>
+            <a href="https://www.epa.gov/radiation/federal-guidance-report-no-15-external-exposure-radionuclides-air-water-and-soil" target="_blank" rel="noopener noreferrer" title="EPA, 2019.">EPA, 2019</a>. <i>External Exposure to Radionuclides in Air, Water and Soil</i>. Federal Guidance Report No. 15. EPA-402-R-19-002, U.S. Environmental Protection Agency, Washington DC. <a href="https://www.epa.gov/sites/default/files/2019-08/documents/fgr_15_final_508_2019aug02.pdf" target="_blank" rel="noopener noreferrer" title="EPA, 2019.">PDF</a><br>
+            <a href="https://pubchem.ncbi.nlm.nih.gov/periodic-table/" target="_blank" rel="noopener noreferrer" title="EPA, 2019.">National Center for Biotechnology Information, 2023</a>. <i>Periodic Table of Elements</i>. Retrieved September 20, 2023 from https://pubchem.ncbi.nlm.nih.gov/periodic-table/ <br>
+            <a href="https://www.nndc.bnl.gov/ensdf/" target="_blank" rel="noopener noreferrer" title="NNDC.">National Nuclear Data Center</a>. <i>Evaluated Nuclear Structure Data File</i> (ENSDF). Brookhaven National Laboratory, on behalf of the Nuclear Structure and Decay Data network. The release in use is named in the Database menu. <br>
+        </div>
+    </dialog>
+
+    <!-- Outside the panel, because it has to stay when the panel does not. -->
+    <button type="button" id="treeShow" class="tree-tool tree-tool-square tree-show"
+            aria-expanded="false" aria-controls="tree"
+            aria-label="Show the element list" title="Show the element list">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M9 5 16 12 9 19" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+
+    <nav>
+        <div class="tree-toolbar">
+          <button type="button" id="treeToggle" class="tree-tool tree-tool-square"
+                  aria-expanded="true" aria-controls="tree"
+                  aria-label="Hide the element list" title="Hide the element list">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M15 5 8 12 15 19" fill="none" stroke="currentColor" stroke-width="2.2"
+                    stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button type="button" id="sortToggle" class="tree-tool" aria-pressed="false"
+                  title="Sorted by atomic number — switch to alphabetical">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M6 4v16m0 0-3-3.2m3 3.2 3-3.2" fill="none" stroke="currentColor"
+                    stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M13 6.5h8M13 12h6M13 17.5h4" fill="none" stroke="currentColor"
+                    stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+            <span class="tree-tool-label" id="sortLabel">By number</span>
+          </button>
+        </div>
+        <div id="tree"></div>
+    </nav>
+
+    <div id="chartdialog" aria-label="Radionuclide decay chart">
+        <div class="settings" id="settings" role="group" aria-label="Chart settings">
+            <div class="chart-field chart-field-quantity">
+            <label class="chart-label" for="chartunit">Displayed quantity</label>
+            <select name="chartunit" id="chartunit" class="chart-control">
+                <option value="Bq">Activity (Bq)</option>
+                <option value="Mole">Amount (mol)</option>
+                <option value="DCC_ing">Radiotoxicity on ingestion (Sv)</option>
+                <option value="DCC_ext">External radiotoxicity (Sv/s m3)</option>
+                <option value="Alpha_energy">Alpha energy emission rate (MeV/s)</option>
+                <option value="Electron_energy">Electron energy emission rate, including beta (MeV/s)</option>
+                <option value="Photon_energy">Photon energy emission rate (MeV/s)</option>
+                <option value="Total_energy">Total energy emission rate (MeV/s)</option>
+            </select>
+            </div>
+            <div class="chart-field chart-field-time">
+            <label id="timelabel" for="timeinput" class="chart-label">Time horizon</label>
+            <div class="chart-time-row">
+            <input id="timeinput" class="chart-control" type="text" spellcheck="false" autocapitalize="off" value="100">
+            <select name="timeunit" id="timeunit" class="chart-control" aria-label="Time unit">
+                <option value='second'>seconds</option>
+                <option value='minute'>minutes</option>
+                <option value='hour'>hours</option>
+                <option value='day'>days</option>
+                <option value='year' selected>years</option>
+            </select>
+            </div>
+            </div>
+            <div class="chart-badge" aria-hidden="true"><span></span>Interactive model</div>
+        </div>
+    </div>
+
+    <div id="cy"></div>	
+
+    <!-- Outside the chart window, because it has to stay when the window does
+         not. The chart is a thing you ask for now, not a thing that appears. -->
+    <button type="button" id="chartToggle" class="tree-tool chart-toggle"
+            aria-pressed="false" aria-expanded="false" aria-controls="chartdialog"
+            aria-label="Show the decay chart" title="Show the decay chart">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M4 3.5v16.5h16.5" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M7.5 16 11.5 9.5l3.3 3.6L20 6.5" fill="none" stroke="currentColor"
+              stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="tree-tool-label">Chart</span>
+    </button>
+
+    <!-- Right-click (or long-press) menu for a nuclide. Built here rather than
+         drawn on the canvas so it is ordinary HTML: focusable, keyboard
+         navigable, and styled with the rest of the page. -->
+    <div id="node-menu" class="node-menu" role="menu" aria-labelledby="node-menu-title" hidden>
+      <p class="node-menu-title" id="node-menu-title"></p>
+
+      <button type="button" class="node-menu-item" role="menuitem" data-node-action="inventory-set">Initial inventory&#8230;</button>
+      <button type="button" class="node-menu-item" role="menuitem" data-node-action="inventory-add-bq">Add 1 Bq</button>
+      <button type="button" class="node-menu-item" role="menuitem" data-node-action="inventory-add-mol">Add 1 mol</button>
+      <button type="button" class="node-menu-item" role="menuitem" data-node-action="inventory-clear">Clear inventory</button>
+
+      <hr class="node-menu-separator">
+
+      <p class="node-menu-label" id="node-menu-colour-label">Chart line colour</p>
+      <div class="node-menu-swatches" id="node-menu-colours" role="group" aria-labelledby="node-menu-colour-label"></div>
+
+      <p class="node-menu-label" id="node-menu-style-label">Chart line style</p>
+      <div class="node-menu-styles" id="node-menu-styles" role="group" aria-labelledby="node-menu-style-label"></div>
+
+      <hr class="node-menu-separator">
+
+      <button type="button" class="node-menu-item" role="menuitem" data-node-action="select-initial">Find in the element list</button>
+    </div>
+    <dialog id="icdialog" class="ic-dialog">
+      <h3 id="icdialog-title" class="ic-dialog-title">Initial inventory</h3>
+      <div class="ic-dialog-body">
+        <label class="ic-field">Activity<br>
+          <input type="text" spellcheck="false" autocapitalize="off" id="ic-bq" name="ICBQ" value="0"> Bq
+        </label>
+        <label class="ic-field">Amount<br>
+          <input type="text" spellcheck="false" autocapitalize="off" id="ic-mole" name="ICMOLE" value="0"> mol
+        </label>
+      </div>
+      <div class="ic-dialog-footer">
+        <button type="button" id="ic-cancel" class="ic-btn ic-btn-cancel">Cancel</button>
+        <button type="button" id="ic-ok" class="ic-btn ic-btn-ok">OK</button>
+      </div>
+    </dialog>
+</div>
+
+<div id="info"></div>
+<div id="kvotmap"></div>
+<footer></footer>
+
+<script src="./resources/js/kvot-errors.js?v=20260921"></script>
+<script src="./resources/js/kvot-safe.js?v=20260911"></script>
+<script src="./resources/js/kvot-actions.js?v=20260902"></script>
+<script src="./resources/js/kvot-icons.js?v=20260902"></script>
+<script src="./resources/js/site.js?v=20261209"></script>
+<script>
+// The search and the page's buttons (the chain as a PNG, the help) are in the
+// bar under the header (#databar), so the full window, which hides the
+// header and the footer, keeps them.
+KVOT.renderHeader('Radionuclide Decay Chains <a href="https://www.icrp.org/publication.asp?id=ICRP%20Publication%20107" style="font-size: 0.5em;">ICRP Publication 107</a>');
+KVOT.renderNav('rdc.html');
+KVOT.renderFooter();
+KVOT.initMap('kvotmap');
+</script>
+<!-- The page's own scripts; rdc.js says what each does. -->
+<script src="./rdc/js/rdc.js?v=20261209"></script>
+<script src="./rdc/js/rdc-page.js?v=20261209"></script>
+<script src="./rdc/js/rdc-graph.js?v=20261209"></script>
+<script src="./rdc/js/rdc-chart.js?v=20261209"></script>
+<script src="./rdc/js/rdc-db.js?v=20261209c"></script>
+<script src="./rdc/js/rdc-tree.js?v=20261209"></script>
+</body>
+</html>
