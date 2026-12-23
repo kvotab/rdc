@@ -2,8 +2,10 @@
 
 Interactive radionuclide decay chains from ICRP Publication 107 or any release
 of ENSDF: pick a radionuclide, see its chain drawn with each branch and
-half-life, read the data of every member, and plot how an initial inventory
-decays over time.
+half-life, read the data of every member, and follow how an initial inventory
+decays over time, in the chain itself, on a chart and in a table. Pictures,
+data and an Excel workbook of it are there to save, and a chain has an address
+to send.
 
 **On the web:** <https://kvotab.se/rdc.html>
 
